@@ -756,7 +756,29 @@ class MainActivity : Activity(), ConfigServer.ConfigHost {
         } ?: -1
         renderPanel()
         renderInfo(null)
-        if (ChannelStore.channels().isEmpty()) showPairing() else hidePairing()
+        if (ChannelStore.channels().isEmpty()) {
+            showPairing()
+            return
+        }
+        hidePairing()
+        // 恢复备份 / 批量导入之后可能一个台也没在播（本来就是空机启动，或原来在播的台被整份换掉）：
+        // 默认起播第一个分组的第一个频道，否则左栅一直停在“没有在播”的空状态，
+        // 得让用户自己呼出面板挑一次。
+        if (playingLine < 0) playFirstGroupChannel()
+    }
+
+    /**
+     * 起播第一个分组的第一个频道（跳过空分组）。
+     * 用时：恢复备份后设频道且没有在播频道。
+     */
+    private fun playFirstGroupChannel() {
+        val first = groups.asSequence().mapNotNull { it.channels.firstOrNull() }.firstOrNull() ?: return
+        curGroupIdx = groups.indexOfFirst { g -> g.channels.any { it.line == first.line } }
+            .coerceAtLeast(0)
+        playingLine = first.line
+        renderPanel()
+        renderInfo(first)
+        openChannel(first.url)
     }
 
     // ---------- 配对页（配置网址二维码 + 配对码） ----------
@@ -778,7 +800,7 @@ class MainActivity : Activity(), ConfigServer.ConfigHost {
     private fun rotatePin() {
         ChannelStore.regeneratePin()
         renderQrCard()
-        pairing?.refresh(configUrl(), ChannelStore.pin)
+        pairing?.refresh(configUrl(), ChannelStore.pin, ChannelStore.channels().isNotEmpty())
         toast("已换新配对码 ${ChannelStore.pin}")
     }
 
@@ -801,7 +823,7 @@ class MainActivity : Activity(), ConfigServer.ConfigHost {
             }
             pairing = fresh
         }
-        v.refresh(configUrl(), ChannelStore.pin)
+        v.refresh(configUrl(), ChannelStore.pin, ChannelStore.channels().isNotEmpty())
         if (v.parent == null) {
             addContentView(v, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1676,10 +1698,31 @@ class MainActivity : Activity(), ConfigServer.ConfigHost {
         return super.dispatchKeyEvent(event)
     }
 
+    /**
+     * 二次退出：遥控器按一下返回就关掉整个台太容易误触，第一次只给一句话，
+     * 两秒内再按一次才真退。不弹确认框——退出是个罕见动作，为它停下来用光标选一次不值当。
+     */
+    private fun confirmExit(hint: String): Boolean {
+        if (!exitArmed) {
+            exitArmed = true
+            toast(hint)
+            webView.removeCallbacks(exitDisarm)
+            webView.postDelayed(exitDisarm, EXIT_CONFIRM_MS)
+            return true
+        }
+        webView.removeCallbacks(exitDisarm)
+        exitArmed = false
+        finish()
+        return true
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            // 配对页盖在最上层：返回先收它，别一路退到退出应用
+            // 配对页盖在最上层：返回先收它，别一路退到退出应用。
+            // 但一个频道都没有时这张页就是唯一的界面，收起它只剩一片黑——
+            // 那种情况下返回改成走二次退出，配对页留着让人扫码。
             if (pairingOpen) {
+                if (ChannelStore.channels().isEmpty()) return confirmExit("还没有频道 · 再按一次返回退出")
                 hidePairing()
                 return true
             }
@@ -1692,19 +1735,7 @@ class MainActivity : Activity(), ConfigServer.ConfigHost {
                 hideCustomView()
                 return true
             }
-            // 二次退出：遥控器按一下返回就关掉整个台太容易误触，第一次只给一句话，
-            // 两秒内再按一次才真退。不弹确认框——退出是个罕见动作，为它停下来用光标选一次不值当。
-            if (!exitArmed) {
-                exitArmed = true
-                toast("再按一次返回退出")
-                webView.removeCallbacks(exitDisarm)
-                webView.postDelayed(exitDisarm, EXIT_CONFIRM_MS)
-                return true
-            }
-            webView.removeCallbacks(exitDisarm)
-            exitArmed = false
-            finish()
-            return true
+            return confirmExit("再按一次返回退出")
         }
         // 直播网页里屏蔽一切页面操作（方向键/OK/Tab），只看视频。
         // 面板是自己家的界面，不在屏蔽之列，否则光标在频道列表里挪不动
@@ -1726,7 +1757,7 @@ class MainActivity : Activity(), ConfigServer.ConfigHost {
         // 前台才接配置服务的界面动作；退到后台让给登录页或干脆无人应答
         TvApp.instance.host = this
         // 换过网络后 IP 会变，回到前台就把配对页上的地址和二维码刷成当前值
-        if (pairingOpen) pairing?.refresh(configUrl(), ChannelStore.pin)
+        if (pairingOpen) pairing?.refresh(configUrl(), ChannelStore.pin, ChannelStore.channels().isNotEmpty())
         reloadAfterLogin()
     }
 

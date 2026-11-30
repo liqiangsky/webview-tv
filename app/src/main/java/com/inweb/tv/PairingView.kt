@@ -29,6 +29,10 @@ class PairingView(context: Context) : FrameLayout(context) {
     private val urlText = label(22f, Color.WHITE, mono = true)
     private val pinText = label(18f, 0xFF0A84FF.toInt(), mono = true)
     private val ipWarning = label(13f, 0xFFFF453A.toInt())
+    /** 主操作旁的小字：没有频道时不能按返回关掉这张页，提示要跟着变 */
+    private val dismissHint = label(12f, 0xFF6C6C70.toInt()).apply {
+        text = "按返回键关闭"
+    }
 
     /** 重新生成配对码：按遥控器 OK 触发，之后旧手机要重新输码 */
     var onRegenerate: (() -> Unit)? = null
@@ -81,9 +85,7 @@ class PairingView(context: Context) : FrameLayout(context) {
                     }
                     setOnClickListener { onRegenerate?.invoke() }
                 }, lpWrap(0, 0))
-                addView(label(12f, 0xFF6C6C70.toInt()).apply {
-                    text = "按返回键关闭"
-                }, LinearLayout.LayoutParams(
+                addView(dismissHint, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = dp(16) })
             }, lpWrap(dp(16), 0))
@@ -116,8 +118,12 @@ class PairingView(context: Context) : FrameLayout(context) {
         visibility = GONE
     }
 
-    /** 刷新地址与配对码；设备换过网络后 IP 会变，这里跟着重画一次 */
-    fun refresh(url: String?, pin: String) {
+    /**
+     * 刷新地址与配对码；设备换过网络后 IP 会变，这里跟着重画一次。
+     * dismissible = false 表示背后一个频道都没有、这张页就是唯一界面，返回键关不掉它。
+     */
+    fun refresh(url: String?, pin: String, dismissible: Boolean = true) {
+        dismissHint.text = if (dismissible) "按返回键关闭" else "还没有频道，扫码添加"
         urlText.text = url?.removePrefix("http://") ?: "未联网：连上 WiFi 后再试"
         pinText.text = "配对码  $pin"
         ipWarning.text = if (url == null) "" else "手机要和设备连同一个网络"
