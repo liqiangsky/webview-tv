@@ -5,7 +5,7 @@ plugins {
 
 // 版本号：打 tag 构建时由 CI 传 -PversionName=1.2.3 -PversionCode=10203，本地不传就用默认值
 // （versionCode 必须随版本递增，否则同签名的升级装不上）
-def buildVersionName = (findProperty('versionName') ?: '1.0').toString()
+def buildVersionName = (findProperty('versionName') ?: '0.0.1').toString()
 def buildVersionCode = (findProperty('versionCode') ?: '1').toString().toInteger()
 
 android {
